@@ -218,11 +218,40 @@ button:hover {
     border: 1px solid rgba(47, 133, 90, 0.2);
     background: rgba(255, 255, 255, 0.84);
     border-radius: 20px;
-    padding: 18px;
+    padding: 16px 18px;
 }
 
 .result-card.error {
     border-color: rgba(197, 48, 48, 0.22);
+}
+
+.result-title {
+    margin: 0 0 10px;
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--success);
+}
+
+.result-pills {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.result-meta {
+    margin: 2px 0;
+    font-size: 0.88rem;
+    color: var(--muted);
+}
+
+.result-draft {
+    margin: 10px 0 0;
+    font-size: 0.88rem;
+    color: var(--muted);
+    line-height: 1.5;
+    white-space: normal;
+    word-break: break-word;
 }
 
 .hidden {

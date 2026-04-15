@@ -20,6 +20,16 @@ OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openai/gpt-4o-mini")
 
 VALID_CATEGORIES = {"Billing", "Technical", "General"}
 VALID_URGENCY = {"High", "Medium", "Low"}
+BILLING_KEYWORDS = {
+    "payment", "invoice", "charge", "charged", "refund", "billing",
+    "subscription", "plan", "price", "cost", "fee", "receipt", "transaction",
+    "overcharged", "double charged", "credit card", "debit", "money",
+}
+TECHNICAL_KEYWORDS = {
+    "login", "password", "crash", "error", "bug", "broken", "not working",
+    "loading", "slow", "timeout", "api", "integration", "install", "update",
+    "account", "access", "feature", "app", "website", "dashboard", "server",
+}
 HIGH_URGENCY_KEYWORDS = {
     "down",
     "outage",
@@ -133,11 +143,24 @@ def calibrate_urgency(text: str, predicted_urgency: str) -> str:
     return predicted_urgency
 
 
+def _fallback_category(text: str) -> str:
+    lowered = text.lower()
+    if any(contains_keyword(lowered, kw) for kw in BILLING_KEYWORDS):
+        return "Billing"
+    if any(contains_keyword(lowered, kw) for kw in TECHNICAL_KEYWORDS):
+        return "Technical"
+    return "General"
+
+
 async def classify_ticket(text: str, context: str | None = None) -> dict:
     if not OPENROUTER_API_KEY:
         logger.warning(
             "OPENROUTER_API_KEY not configured, using fallback classification")
-        return FALLBACK_CLASSIFICATION.copy()
+        fallback = FALLBACK_CLASSIFICATION.copy()
+        fallback["category"] = _fallback_category(text)
+        fallback["urgency"] = calibrate_urgency(text, fallback["urgency"])
+        fallback["confidence"] = _confidence_for_urgency(fallback["urgency"])
+        return fallback
 
     prompt = (
         "You classify support tickets.\n"

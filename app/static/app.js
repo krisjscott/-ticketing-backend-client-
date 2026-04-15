@@ -243,29 +243,36 @@ async function patchReview(ticketId, payload) {
     return data;
 }
 
+function compactTicketResult(label, data) {
+    return `
+        <p class="result-title">${escapeHtml(label)} — ID #${escapeHtml(String(data.id))}</p>
+        <div class="result-pills">
+            <span class="pill">${escapeHtml(data.category)}</span>
+            <span class="pill ${escapeHtml(data.urgency.toLowerCase())}">${escapeHtml(data.urgency)}</span>
+            <span class="pill">${escapeHtml(data.status)}</span>
+        </div>
+        <p class="result-meta">${escapeHtml(data.email)}</p>
+        <p class="result-draft"><strong>Draft reply:</strong> ${escapeHtml(data.draft_reply || "")}</p>
+    `;
+}
+
 async function approveTicket(ticketId) {
     try {
         const data = await patchReview(ticketId, { status: "approved" });
-        setResult(`
-            <h3>Ticket Approved</h3>
-            ${formatApiResponse(data)}
-        `);
+        setResult(compactTicketResult("Ticket Approved", data));
         await loadTickets(statusFilter.value === "needs_review" ? "review" : "list");
     } catch (error) {
-        setResult(`<h3>Review Failed</h3><pre>${escapeHtml(error.message)}</pre>`, true);
+        setResult(`<p class="result-title" style="color:var(--error)">Review Failed</p><pre>${escapeHtml(error.message)}</pre>`, true);
     }
 }
 
 async function closeTicket(ticketId) {
     try {
         const data = await patchReview(ticketId, { status: "closed" });
-        setResult(`
-            <h3>Ticket Closed</h3>
-            ${formatApiResponse(data)}
-        `);
+        setResult(compactTicketResult("Ticket Closed", data));
         await loadTickets(statusFilter.value === "needs_review" ? "review" : "list");
     } catch (error) {
-        setResult(`<h3>Close Failed</h3><pre>${escapeHtml(error.message)}</pre>`, true);
+        setResult(`<p class="result-title" style="color:var(--error)">Close Failed</p><pre>${escapeHtml(error.message)}</pre>`, true);
     }
 }
 
@@ -298,10 +305,7 @@ async function editTicket(ticketId) {
             draft_reply: draftReply.trim(),
             status: "approved",
         });
-        setResult(`
-            <h3>Ticket Reviewed</h3>
-            ${formatApiResponse(data)}
-        `);
+        setResult(compactTicketResult("Ticket Reviewed", data));
         await loadTickets(statusFilter.value === "needs_review" ? "review" : "list");
     } catch (error) {
         setResult(`<h3>Review Failed</h3><pre>${escapeHtml(error.message)}</pre>`, true);
@@ -331,10 +335,7 @@ ticketForm.addEventListener("submit", async (event) => {
         const headers = getHeaders();
         const payload = {
             email: emailInput.value.trim(),
-            ticket_text: textInput.value.trim(),
-            source: "web_portal",
-            previous_stage: "lead",
-            conversation_context: null,
+            text: textInput.value.trim(),
         };
 
         const response = await fetch("/tickets/", {
@@ -348,10 +349,17 @@ ticketForm.addEventListener("submit", async (event) => {
             throw new Error(errorMsg);
         }
 
-        // Display the full response using proper formatting
+        const slaTime = new Date(data.sla_due_at).toLocaleString();
         setResult(`
-            <h3>Ticket Created Successfully</h3>
-            ${formatApiResponse(data)}
+            <p class="result-title">Ticket Created — ID #${escapeHtml(String(data.id))}</p>
+            <div class="result-pills">
+                <span class="pill">${escapeHtml(data.category)}</span>
+                <span class="pill ${escapeHtml(data.urgency.toLowerCase())}">${escapeHtml(data.urgency)}</span>
+                <span class="pill">${escapeHtml(data.status)}</span>
+            </div>
+            <p class="result-meta">${escapeHtml(data.email)}</p>
+            <p class="result-meta">SLA due: ${escapeHtml(slaTime)}</p>
+            <p class="result-draft"><strong>Draft reply:</strong> ${escapeHtml(data.draft_reply || "")}</p>
         `);
 
         ticketForm.reset();

@@ -52,25 +52,16 @@ class TicketSort(str, Enum):
     urgency = "urgency"
 
 
-class PreviousStage(str, Enum):
-    lead = "lead"
-    followup = "followup"
-    deal = "deal"
-
-
 class TicketCreate(BaseModel):
-    ticket_text: str = Field(..., min_length=1, max_length=5000)
+    text: str = Field(..., min_length=1, max_length=5000)
     email: str = Field(..., min_length=3, max_length=320)
-    source: str
-    previous_stage: PreviousStage
-    conversation_context: str | None = None
 
-    @field_validator("ticket_text")
+    @field_validator("text")
     @classmethod
-    def validate_ticket_text(cls, value: str) -> str:
+    def validate_text(cls, value: str) -> str:
         cleaned = value.strip()
         if not cleaned:
-            raise ValueError("ticket_text must not be empty")
+            raise ValueError("text must not be empty")
         return cleaned
 
     @field_validator("email")
@@ -93,16 +84,6 @@ class TicketResponse(BaseModel):
     created_at: str
     sla_due_at: str
     sla_breached: bool
-
-
-class PipelineTicketResponse(BaseModel):
-    ticket_id: int
-    email: str
-    category: str
-    urgency: str
-    status: str
-    next_action: str
-    escalation_hint: bool
 
 
 class TicketReviewUpdate(BaseModel):
@@ -135,24 +116,12 @@ def _serialize_ticket(ticket: Ticket) -> TicketResponse:
     return TicketResponse(**serialize_ticket(ticket))
 
 
-@router.post("/", response_model=PipelineTicketResponse)
+@router.post("/", response_model=TicketResponse)
 @limiter.limit("5/minute")
 async def create_ticket(request: Request, ticket_data: TicketCreate, dep=Depends(verify_token)):
-    # Strict validation
-    if not ticket_data.ticket_text.strip():
-        raise HTTPException(status_code=400, detail="Ticket text empty")
-    if "@" not in ticket_data.email or "." not in ticket_data.email.split("@")[-1]:
-        raise HTTPException(status_code=400, detail="Invalid email address")
-    if len(ticket_data.ticket_text) > 5000:
-        raise HTTPException(status_code=400, detail="Ticket text too long")
-    if ticket_data.previous_stage.value not in ["lead", "followup", "deal"]:
-        raise HTTPException(status_code=400, detail="Invalid previous_stage")
-
     db = SessionLocal()
     try:
-        print("Incoming data:", ticket_data)
-        classification = await classify_ticket(ticket_data.ticket_text, context=ticket_data.conversation_context)
-        print("Classification:", classification)
+        classification = await classify_ticket(ticket_data.text)
         confidence = float(classification.get("confidence", 0.5))
         status_value = (
             TicketStatus.needs_review.value
@@ -160,7 +129,7 @@ async def create_ticket(request: Request, ticket_data: TicketCreate, dep=Depends
             else TicketStatus.open.value
         )
         new_ticket = Ticket(
-            text=ticket_data.ticket_text,
+            text=ticket_data.text,
             email=ticket_data.email,
             category=classification["category"],
             urgency=classification["urgency"],
@@ -181,29 +150,14 @@ async def create_ticket(request: Request, ticket_data: TicketCreate, dep=Depends
             new_ticket.urgency,
             new_ticket.status,
         )
-        next_action = "review_required" if new_ticket.status == TicketStatus.needs_review.value else "none"
-        escalation_hint = new_ticket.urgency == "High"
-        return PipelineTicketResponse(
-            ticket_id=new_ticket.id,
-            email=new_ticket.email,
-            category=new_ticket.category,
-            urgency=new_ticket.urgency,
-            status=new_ticket.status,
-            next_action=next_action,
-            escalation_hint=escalation_hint,
-        )
+        return _serialize_ticket(new_ticket)
     except HTTPException:
         db.rollback()
         raise
-    except Exception as e:
+    except Exception:
         db.rollback()
-        import traceback
-        traceback.print_exc()
         logger.exception("Failed to create ticket for %s", ticket_data.email)
-        raise HTTPException(
-            status_code=500,
-            detail=str(e),
-        )
+        raise HTTPException(status_code=500, detail="Unable to create ticket right now. Please try again.")
     finally:
         db.close()
 
@@ -244,8 +198,7 @@ def get_tickets(
 def get_review_tickets(request: Request, dep=Depends(verify_token), sla_breached: bool | None = None):
     db = SessionLocal()
     try:
-        query = db.query(Ticket).filter(
-            Ticket.status == TicketStatus.needs_review.value)
+        query = db.query(Ticket).filter(Ticket.status == TicketStatus.needs_review.value)
         tickets = filter_tickets_by_sla(
             apply_ticket_sort(query, TicketSort.urgency.value).all(),
             sla_breached,
@@ -272,10 +225,8 @@ def search_tickets(
     db = SessionLocal()
     try:
         if not q.strip():
-            raise HTTPException(
-                status_code=400, detail="Search query cannot be empty.")
-        tickets = filter_tickets_by_sla(
-            search_ticket_records(db, q), sla_breached)
+            raise HTTPException(status_code=400, detail="Search query cannot be empty.")
+        tickets = filter_tickets_by_sla(search_ticket_records(db, q), sla_breached)
         return [_serialize_ticket(ticket) for ticket in tickets]
     except HTTPException:
         raise
